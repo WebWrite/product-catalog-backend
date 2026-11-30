@@ -2,6 +2,8 @@ import User from "../models/User.js"
 import Message from "../models/Message.js"
 import Conversation from "../models/Conversation.js"
 import mongoose from "mongoose"
+import AppError from "../utils/AppError.js"
+import { HTTP_STATUS } from "../constants/statusCodes.js"
 
 class ChatRepository {
   static findSellerById(sellerId) {
@@ -30,12 +32,43 @@ class ChatRepository {
     return conversation
   }
 
-  static async getMessages(roomId, limit = 50) {
-    return Message.find({ roomId })
+  static async getMessages(roomId, { limit = 50, before = null } = {}) {
+    const filter = { roomId }
+
+    if (before) {
+      const cursorMessage = await Message.findOne({
+        _id: before,
+        roomId
+      })
+        .select("createdAt")
+        .lean()
+
+      if (!cursorMessage) {
+        throw new AppError("Invalid message cursor", HTTP_STATUS.BAD_REQUEST)
+      }
+
+      filter.$or = [
+        { createdAt: { $lt: cursorMessage.createdAt } },
+        {
+          createdAt: cursorMessage.createdAt,
+          _id: { $lt: cursorMessage._id }
+        }
+      ]
+    }
+
+    const results = await Message.find(filter)
       .sort({ createdAt: -1, _id: -1 })
-      .limit(limit)
+      .limit(limit + 1)
       .lean()
-      .then((messages) => messages.reverse())
+
+    const hasMore = results.length > limit
+    const messages = results.slice(0, limit).reverse()
+
+    return {
+      messages,
+      hasMore,
+      nextCursor: hasMore ? messages[0]._id.toString() : null
+    }
   }
 
   static async getUserConversations(userId) {
