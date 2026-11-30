@@ -62,10 +62,10 @@ const messageSchema = new mongoose.Schema(
   }
 )
 
-messageSchema.index({ roomId: 1, createdAt: -1 })
+messageSchema.index({ roomId: 1, createdAt: -1, _id: -1 })
 
 messageSchema.index(
-  { roomId: 1, recipientId: 1 },
+  { recipientId: 1, seen: 1, roomId: 1 },
   { partialFilterExpression: { seen: false } }
 )
 

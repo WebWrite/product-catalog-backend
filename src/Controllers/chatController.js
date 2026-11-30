@@ -46,11 +46,14 @@ class ChatSocketController {
   }
 
   static async getConversations(req, res) {
-    const conversations = await ChatManager.getUserConversations(req.user.id)
+    const result = await ChatManager.getUserConversations(
+      req.user.id,
+      req.query
+    )
 
     return res.status(HTTP_STATUS.OK).json({
       success: true,
-      data: conversations
+      data: result
     })
   }
 

@@ -99,8 +99,34 @@ class ChatManager {
     }
   }
 
-  static async getUserConversations(userId) {
-    return ChatRepository.getUserConversations(userId)
+  static async getUserConversations(
+    userId,
+    { lastMessageAt, lastId, limit = 20 } = {}
+  ) {
+    if (lastMessageAt || lastId) {
+      if (
+        !lastMessageAt ||
+        !lastId ||
+        !mongoose.isValidObjectId(lastId) ||
+        Number.isNaN(new Date(lastMessageAt).getTime())
+      ) {
+        throw new AppError(
+          ERROR_MESSAGES.INVALID_OBJECT_ID,
+          HTTP_STATUS.BAD_REQUEST
+        )
+      }
+    }
+
+    const parsedLimit = Math.min(
+      Math.max(Number.parseInt(limit, 10) || 20, 1),
+      50
+    )
+
+    return ChatRepository.getUserConversations(userId, {
+      lastMessageAt,
+      lastId,
+      limit: parsedLimit
+    })
   }
 
   static async sendMessage(
