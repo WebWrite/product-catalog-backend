@@ -170,6 +170,31 @@ class ChatSocketController {
       }
     })
   }
+
+  static async loadOlderMessages(socket, payload, callback) {
+    try {
+      const { roomId, before } = payload || {}
+
+      const result = await ChatManager.getOlderMessages(
+        socket.data.user,
+        roomId,
+        before
+      )
+
+      callback?.({
+        success: true,
+        ...result
+      })
+    } catch (error) {
+      callback?.({
+        success: false,
+        statusCode: error.statusCode || 500,
+        message: error.isOperational
+          ? error.message
+          : "Unable to load older messages"
+      })
+    }
+  }
 }
 
 export default ChatSocketController

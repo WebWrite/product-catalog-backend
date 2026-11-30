@@ -256,6 +256,44 @@ class ChatManager {
 
     return { roomId, messages }
   }
+
+  static async getOlderMessages(user, roomId, before) {
+    if (!roomId || !mongoose.isValidObjectId(roomId)) {
+      throw new AppError(
+        ERROR_MESSAGES.INVALID_OBJECT_ID,
+        HTTP_STATUS.BAD_REQUEST
+      )
+    }
+
+    if (!before || !mongoose.isValidObjectId(before)) {
+      throw new AppError(
+        ERROR_MESSAGES.INVALID_OBJECT_ID,
+        HTTP_STATUS.BAD_REQUEST
+      )
+    }
+
+    const conversation = await ChatRepository.findConversationById(roomId)
+
+    if (!conversation) {
+      throw new AppError(
+        ERROR_MESSAGES.RESOURCE_NOT_FOUND,
+        HTTP_STATUS.NOT_FOUND
+      )
+    }
+
+    const isParticipant = conversation.participants.some(
+      (id) => id.toString() === user.userId.toString()
+    )
+
+    if (!isParticipant) {
+      throw new AppError(ERROR_MESSAGES.FORBIDDEN, HTTP_STATUS.FORBIDDEN)
+    }
+
+    return ChatRepository.getMessages(roomId, {
+      limit: 50,
+      before
+    })
+  }
 }
 
 export default ChatManager

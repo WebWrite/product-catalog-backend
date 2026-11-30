@@ -24,6 +24,10 @@ const registerChatHandlers = (io, socket) => {
   socket.on("typing", (payload) => {
     ChatSocketController.typing(socket, payload)
   })
+
+  socket.on("load_older_messages", (payload, callback) => {
+    ChatSocketController.loadOlderMessages(socket, payload, callback)
+  })
 }
 
 export default registerChatHandlers
