@@ -10,6 +10,7 @@ import swaggerOptions from "./config/swagger.js"
 import redis from "./config/redis.config.js"
 import mongoose from "mongoose"
 import helmet from "helmet"
+import basicAuth from "express-basic-auth"
 
 import authRoutes from "./Routes/auth.routes.js"
 import userRoutes from "./Routes/user.routes.js"
@@ -21,6 +22,9 @@ import stripeWebHookRoutes from "./Routes/stripewebhook.routes.js"
 import chatRoutes from "./Routes/chat.routes.js"
 import sellerDashboardRoutes from "./Routes/selles.routes.js"
 import ExpressMongoSanitize from "@exortek/express-mongo-sanitize"
+
+const swaggerUsername = process.env.SWAGGER_USERNAME
+const swaggerPassword = process.env.SWAGGER_PASSWORD
 
 export const app = express()
 const baseURL = "/api/v1"
@@ -78,6 +82,13 @@ const swaggerDocs = swaggerJsdoc(swaggerOptions)
 
 app.use(
   "/api-docs",
+  basicAuth({
+    users: {
+      [swaggerUsername]: swaggerPassword
+    },
+    challenge: true,
+    realm: "Product Catalog API Documentation"
+  }),
   helmet.contentSecurityPolicy({
     directives: {
       defaultSrc: ["'self'"],
