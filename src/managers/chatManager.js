@@ -99,8 +99,75 @@ class ChatManager {
     }
   }
 
-  static async getUserConversations(userId) {
-    return ChatRepository.getUserConversations(userId)
+  static async getUserConversations(
+    user,
+    { lastMessageAt, lastId, limit = 20, search, type } = {}
+  ) {
+    if (lastMessageAt || lastId) {
+      if (
+        !lastMessageAt ||
+        !lastId ||
+        !mongoose.isValidObjectId(lastId) ||
+        Number.isNaN(new Date(lastMessageAt).getTime())
+      ) {
+        throw new AppError(
+          ERROR_MESSAGES.INVALID_OBJECT_ID,
+          HTTP_STATUS.BAD_REQUEST
+        )
+      }
+    }
+
+    const parsedLimit = Math.min(
+      Math.max(Number.parseInt(limit, 10) || 20, 1),
+      50
+    )
+
+    let types = null
+    let otherRoles = null
+
+    if (user.role === "admin") {
+      if (type === "customer") {
+        types = ["buyer_admin"] // admin <-> customer chats
+        otherRoles = ["customer"]
+      } else if (type === "seller") {
+        types = ["admin_seller"] // admin <-> seller chats
+        otherRoles = ["seller"]
+      } else if (!type) {
+        types = ["buyer_admin", "admin_seller"]
+        otherRoles = ["customer", "seller"]
+      } else {
+        throw new AppError("Invalid type filter", HTTP_STATUS.BAD_REQUEST)
+      }
+    } else if (user.role === "customer" || user.role === "seller") {
+      if (type === "admin") {
+        types = [user.role === "seller" ? "admin_seller" : "buyer_admin"]
+        otherRoles = ["admin"]
+      } else if (type === "buyer_seller") {
+        types = ["buyer_seller"]
+        otherRoles = [user.role === "customer" ? "seller" : "customer"]
+      } else if (type) {
+        throw new AppError("Invalid type filter", HTTP_STATUS.BAD_REQUEST)
+      }
+    } else {
+      throw new AppError(ERROR_MESSAGES.FORBIDDEN, HTTP_STATUS.FORBIDDEN)
+    }
+    let normalizedSearch = null
+    if (search !== undefined && search !== "") {
+      if (typeof search !== "string") {
+        throw new AppError("Invalid search", HTTP_STATUS.BAD_REQUEST)
+      }
+      normalizedSearch = search.trim().slice(0, 15)
+      if (normalizedSearch.length < 2) normalizedSearch = null
+    }
+
+    return ChatRepository.getUserConversations(user.id, {
+      lastMessageAt,
+      lastId,
+      limit: parsedLimit,
+      types,
+      otherRoles,
+      search: normalizedSearch
+    })
   }
 
   static async sendMessage(

@@ -71,43 +71,79 @@ class ChatRepository {
     }
   }
 
-  static async getUserConversations(userId) {
-    const conversations = await Conversation.aggregate([
-      {
-        $match: {
-          participants: new mongoose.Types.ObjectId(userId)
-        }
-      },
-      {
-        $lookup: {
-          from: User.collection.name,
-          localField: "participants",
-          foreignField: "_id",
-          pipeline: [
-            {
-              $project: {
-                name: 1,
-                role: 1
-              }
-            }
-          ],
-          as: "participants"
-        }
-      },
-      {
-        $project: {
-          _id: 1,
-          participants: 1
-        }
+  static async getUserConversations(
+    userId,
+    {
+      lastMessageAt,
+      lastId,
+      limit = 20,
+      types = null,
+      otherRoles = null,
+      search = null
+    } = {}
+  ) {
+    const userObjectId = new mongoose.Types.ObjectId(userId)
+
+    const and = [{ participants: userObjectId }]
+
+    if (search) {
+      const searchFilter = []
+      if (otherRoles?.length) {
+        searchFilter.push({ in: { path: "role", value: otherRoles } })
       }
-    ])
+
+      const compound = {
+        must: [{ autocomplete: { query: search, path: "name" } }],
+        mustNot: [{ equals: { path: "_id", value: userObjectId } }]
+      }
+      if (searchFilter.length) compound.filter = searchFilter
+
+      const matched = await User.aggregate([
+        { $search: { index: "customer_user_search", compound } },
+        { $limit: 500 },
+        { $project: { _id: 1 } }
+      ])
+
+      if (!matched.length) {
+        return { conversations: [], hasMore: false, nextCursor: null }
+      }
+
+      and.push({ participants: { $in: matched.map((u) => u._id) } })
+    }
+
+    const filter = { $and: and }
+
+    if (types?.length) {
+      filter.type = types.length === 1 ? types[0] : { $in: types }
+    }
+
+    if (lastMessageAt && lastId) {
+      filter.$or = [
+        { lastMessageAt: { $lt: new Date(lastMessageAt) } },
+        {
+          lastMessageAt: new Date(lastMessageAt),
+          _id: { $lt: new mongoose.Types.ObjectId(lastId) }
+        }
+      ]
+    }
+
+    const conversations = await Conversation.find(filter)
+      .sort({ lastMessageAt: -1, _id: -1 })
+      .limit(limit + 1)
+      .populate("participants", "name role")
+      .lean()
+
+    const hasMore = conversations.length > limit
+    const paginatedConversations = conversations.slice(0, limit)
+
+    const roomIds = paginatedConversations.map(({ _id }) => _id)
 
     const unreadCounts = await Message.aggregate([
       {
         $match: {
           recipientId: new mongoose.Types.ObjectId(userId),
           seen: false,
-          roomId: { $in: conversations.map(({ _id }) => _id) }
+          roomId: { $in: roomIds }
         }
       },
       {
@@ -118,25 +154,41 @@ class ChatRepository {
       }
     ])
 
-    return conversations.map((conversation) => {
+    const unreadCountMap = new Map(
+      unreadCounts.map((item) => [item._id.toString(), item.unreadCount])
+    )
+
+    const data = paginatedConversations.map((conversation) => {
       const otherParticipant = conversation.participants.find(
         (participant) => participant._id.toString() !== userId.toString()
       )
 
       return {
         roomId: conversation._id,
+        lastMessageAt: conversation.lastMessageAt,
         otherParticipant: otherParticipant
           ? {
               name: otherParticipant.name,
               role: otherParticipant.role
             }
           : null,
-        unreadCount:
-          unreadCounts.find(
-            (item) => item._id.toString() === conversation._id.toString()
-          )?.unreadCount || 0
+        unreadCount: unreadCountMap.get(conversation._id.toString()) || 0
       }
     })
+
+    const lastConversation = paginatedConversations.at(-1)
+
+    return {
+      conversations: data,
+      hasMore,
+      nextCursor:
+        hasMore && lastConversation
+          ? {
+              lastMessageAt: lastConversation.lastMessageAt,
+              lastId: lastConversation._id
+            }
+          : null
+    }
   }
 
   static markMessagesAsSeen(roomId, userId) {
@@ -160,8 +212,18 @@ class ChatRepository {
       .select("_id type participants")
       .lean()
   }
-  static createMessage(messageData) {
-    return Message.create(messageData)
+
+  static async createMessage(messageData) {
+    const message = await Message.create(messageData)
+
+    await Conversation.updateOne(
+      { _id: message.roomId },
+      {
+        $max: { lastMessageAt: message.createdAt }
+      }
+    )
+
+    return message
   }
 
   static markMessageAsSeen(messageId, userId) {

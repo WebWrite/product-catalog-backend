@@ -15,6 +15,7 @@ const conversationSchema = new mongoose.Schema(
         required: true
       }
     ],
+
     lastMessageAt: {
       type: Date,
       required: true
@@ -25,8 +26,18 @@ const conversationSchema = new mongoose.Schema(
   }
 )
 
-conversationSchema.index({ participants: 1 })
+conversationSchema.index({
+  participants: 1,
+  lastMessageAt: -1,
+  _id: -1
+})
 
+conversationSchema.index({
+  participants: 1,
+  type: 1,
+  lastMessageAt: -1,
+  _id: -1
+})
 const Conversation = mongoose.model("Conversation", conversationSchema)
 
 export default Conversation
