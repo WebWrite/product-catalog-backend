@@ -69,6 +69,10 @@ messageSchema.index(
   { partialFilterExpression: { seen: false } }
 )
 
+messageSchema.index(
+  { recipientId: 1, roomId: 1 },
+  { partialFilterExpression: { seen: false } }
+)
 const Message = mongoose.model("Message", messageSchema)
 
 export default Message

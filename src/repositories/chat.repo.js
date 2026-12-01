@@ -73,17 +73,53 @@ class ChatRepository {
 
   static async getUserConversations(
     userId,
-    { lastMessageAt, lastId, limit = 20 } = {}
+    {
+      lastMessageAt,
+      lastId,
+      limit = 20,
+      types = null,
+      otherRoles = null,
+      search = null
+    } = {}
   ) {
-    const filter = {
-      participants: new mongoose.Types.ObjectId(userId)
+    const userObjectId = new mongoose.Types.ObjectId(userId)
+
+    const and = [{ participants: userObjectId }]
+
+    if (search) {
+      const searchFilter = []
+      if (otherRoles?.length) {
+        searchFilter.push({ in: { path: "role", value: otherRoles } })
+      }
+
+      const compound = {
+        must: [{ autocomplete: { query: search, path: "name" } }],
+        mustNot: [{ equals: { path: "_id", value: userObjectId } }]
+      }
+      if (searchFilter.length) compound.filter = searchFilter
+
+      const matched = await User.aggregate([
+        { $search: { index: "customer_user_search", compound } },
+        { $limit: 500 },
+        { $project: { _id: 1 } }
+      ])
+
+      if (!matched.length) {
+        return { conversations: [], hasMore: false, nextCursor: null }
+      }
+
+      and.push({ participants: { $in: matched.map((u) => u._id) } })
+    }
+
+    const filter = { $and: and }
+
+    if (types?.length) {
+      filter.type = types.length === 1 ? types[0] : { $in: types }
     }
 
     if (lastMessageAt && lastId) {
       filter.$or = [
-        {
-          lastMessageAt: { $lt: new Date(lastMessageAt) }
-        },
+        { lastMessageAt: { $lt: new Date(lastMessageAt) } },
         {
           lastMessageAt: new Date(lastMessageAt),
           _id: { $lt: new mongoose.Types.ObjectId(lastId) }
