@@ -14,7 +14,11 @@ const conversationSchema = new mongoose.Schema(
         ref: "User",
         required: true
       }
-    ]
+    ],
+    lastMessageAt: {
+      type: Date,
+      required: true
+    }
   },
   {
     timestamps: true
