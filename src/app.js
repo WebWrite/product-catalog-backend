@@ -28,7 +28,7 @@ app.set("trust proxy", 1)
 
 app.use(
   helmet({
-    contentSecurityPolicy: false
+    contentSecurityPolicy: true
   })
 )
 
@@ -75,7 +75,6 @@ app.use(express.urlencoded({ extended: true }))
 app.use(ExpressMongoSanitize())
 
 const swaggerDocs = swaggerJsdoc(swaggerOptions)
-app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerDocs))
 
 app.use(
   "/api-docs",
