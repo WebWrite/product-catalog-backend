@@ -52,6 +52,15 @@ app.get("/health/live", (req, res) => {
 })
 
 app.get("/health/ready", (req, res) => {
+  if (req.app.get("isShuttingDown")) {
+    return res.status(503).json({
+      status: "error",
+      checks: {
+        shutdown: "in progress"
+      }
+    })
+  }
+
   const mongoReady = mongoose.connection.readyState === 1
   const redisReady = redis.isReady
 

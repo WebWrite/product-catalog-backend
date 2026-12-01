@@ -1,8 +1,9 @@
 import "dotenv/config"
 import { Worker } from "bullmq"
-import mongoose from "mongoose"
-import bullmqRedis from "../config/bullmqRedis.js"
-import { connectDB } from "../config/database.config.js"
+import bullmqRedis, { disconnectBullmqRedis } from "../config/bullmqRedis.js"
+import refundQueue from "../queues/refundQueue.js"
+import { connectDB, disconnectDB } from "../config/database.config.js"
+import logger from "../config/logger.js"
 import OrderManager from "../managers/orderManager.js"
 
 const refundWorker = async () => {
@@ -38,17 +39,72 @@ const refundWorker = async () => {
   return worker
 }
 
-const worker = await refundWorker()
+let worker
+let isShuttingDown = false
 
-const shutdown = async () => {
-  console.log("Shutting down refund worker...")
+const shutdown = async (signal, exitCode = 0) => {
+  if (isShuttingDown) return
+  isShuttingDown = true
 
-  await worker.close()
-  await mongoose.disconnect()
-  await bullmqRedis.quit()
+  const shutdownTimer = setTimeout(() => {
+    logger.error("Refund worker shutdown timed out")
+    process.exit(1)
+  }, 15000)
 
-  process.exit(0)
+  shutdownTimer.unref()
+
+  try {
+    logger.info(`${signal} received. Shutting down refund worker...`)
+
+    if (worker) {
+      await worker.close()
+    }
+
+    await refundQueue.close()
+    await disconnectDB()
+    await disconnectBullmqRedis()
+
+    clearTimeout(shutdownTimer)
+    process.exit(exitCode)
+  } catch (error) {
+    logger.error("Refund worker shutdown failed", {
+      error: error instanceof Error ? error.message : String(error)
+    })
+    clearTimeout(shutdownTimer)
+    process.exit(1)
+  }
 }
 
-process.on("SIGTERM", shutdown)
-process.on("SIGINT", shutdown)
+process.on("SIGTERM", () => {
+  shutdown("SIGTERM")
+})
+
+process.on("SIGINT", () => {
+  shutdown("SIGINT")
+})
+
+process.on("uncaughtException", (error) => {
+  logger.error("Uncaught Exception", {
+    error: error?.message,
+    stack: error?.stack
+  })
+  shutdown("uncaughtException", 1)
+})
+
+process.on("unhandledRejection", (reason) => {
+  const error = reason instanceof Error ? reason : new Error(String(reason))
+  logger.error("Unhandled Rejection", {
+    error: error.message,
+    stack: error.stack
+  })
+  shutdown("unhandledRejection", 1)
+})
+
+try {
+  worker = await refundWorker()
+} catch (error) {
+  logger.error("Refund worker startup failed", {
+    error: error instanceof Error ? error.message : String(error)
+  })
+  await shutdown("startup", 1)
+}
