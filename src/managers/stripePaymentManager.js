@@ -11,6 +11,8 @@ import {
   generateRequestHash
 } from "../utils/order.helper.js"
 import mongoose from "mongoose"
+import OrderStockManager from "./orderStockManager.js"
+import InventoryReservationRepository from "../repositories/inventoryReservation.repo.js"
 
 class StripePaymentManager {
   static async createStripeCheckout(
@@ -34,31 +36,52 @@ class StripePaymentManager {
         )
       }
 
+      const reservation =
+        await InventoryReservationRepository.findActiveByOrderId(
+          existingOrder._id
+        )
+
+      if (!reservation) {
+        throw new AppError(
+          "No active inventory reservation found for this order.",
+          HTTP_STATUS.CONFLICT
+        )
+      }
+
       const payment = await PaymentRepository.findByOrderId(existingOrder._id)
 
-      if (!payment) {
-        throw new AppError(
-          "Payment record not found for existing order.",
-          HTTP_STATUS.CONFLICT
+      if (payment?.sessionId) {
+        const checkoutSession = await stripe.checkout.sessions.retrieve(
+          payment.sessionId
         )
+
+        if (checkoutSession.status === "open" && checkoutSession.url) {
+          return {
+            orderId: existingOrder._id,
+            checkoutUrl: checkoutSession.url,
+            replayed: true
+          }
+        }
       }
 
-      const checkoutSession = await stripe.checkout.sessions.retrieve(
-        payment.sessionId
+      if (reservation.stripeSessionId) {
+        const checkoutSession = await stripe.checkout.sessions.retrieve(
+          reservation.stripeSessionId
+        )
+
+        if (checkoutSession.status === "open" && checkoutSession.url) {
+          return {
+            orderId: existingOrder._id,
+            checkoutUrl: checkoutSession.url,
+            replayed: true
+          }
+        }
+      }
+
+      throw new AppError(
+        "Existing checkout session is no longer available.",
+        HTTP_STATUS.CONFLICT
       )
-
-      if (checkoutSession.status !== "open" || !checkoutSession.url) {
-        throw new AppError(
-          "Existing checkout session is no longer available.",
-          HTTP_STATUS.CONFLICT
-        )
-      }
-
-      return {
-        orderId: existingOrder._id,
-        checkoutUrl: checkoutSession.url,
-        replayed: true
-      }
     }
     const cart = await CartRepository.getCartForOrder(customerId)
 
@@ -82,7 +105,7 @@ class StripePaymentManager {
         )
       }
 
-      if (product.stock < cartItem.quantity) {
+      if (product.stock - product.reservedStock < cartItem.quantity) {
         throw new AppError(
           `Insufficient stock for ${product.name}.`,
           HTTP_STATUS.CONFLICT
@@ -107,22 +130,53 @@ class StripePaymentManager {
 
     const paymentExpiresAt = new Date(Date.now() + 30 * 60 * 1000)
 
-    const [order] = await OrderRepository.createOrder({
-      customerId,
-      items,
-      shippingAddress: {
-        ...data.shippingAddress,
-        phone: `+92${data.shippingAddress.phone}`
-      },
-      subtotal,
-      shippingCost: SHIPPING_COST,
-      total,
-      paymentMethod: "STRIPE",
-      paymentStatus: "pending",
-      paymentExpiresAt,
-      idempotencyKey,
-      requestHash
-    })
+    let order
+    let reservation
+
+    const dbSession = await mongoose.startSession()
+
+    try {
+      await dbSession.withTransaction(async () => {
+        await OrderStockManager.reserveStock(items, dbSession)
+
+        const [createdOrder] = await OrderRepository.createOrder(
+          {
+            customerId,
+            items,
+            shippingAddress: {
+              ...data.shippingAddress,
+              phone: `+92${data.shippingAddress.phone}`
+            },
+            subtotal,
+            shippingCost: SHIPPING_COST,
+            total,
+            paymentMethod: "STRIPE",
+            paymentStatus: "pending",
+            paymentExpiresAt,
+            idempotencyKey,
+            requestHash
+          },
+          dbSession
+        )
+
+        order = createdOrder
+
+        const [createdReservation] =
+          await InventoryReservationRepository.createReservation(
+            {
+              orderId: order._id,
+              items: OrderStockManager.aggregateItems(items),
+              stripeSessionId: null,
+              status: "reserved"
+            },
+            dbSession
+          )
+
+        reservation = createdReservation
+      })
+    } finally {
+      await dbSession.endSession()
+    }
 
     const lineItems = items.map((item) => ({
       price_data: {
@@ -148,23 +202,50 @@ class StripePaymentManager {
         line_items: lineItems,
         expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
         success_url: `${process.env.CLIENT_URL}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${process.env.CLIENT_URL}/payment/cancelled`
+        cancel_url: `${process.env.CLIENT_URL}/payment/cancelled`,
+        metadata: {
+          orderId: order._id.toString(),
+          reservationId: reservation._id.toString()
+        }
       },
       {
         idempotencyKey: `checkout-create:${order._id}`
       }
     )
+    const reserveSession = await mongoose.startSession()
 
-    await PaymentRepository.createPayment({
-      orderId: order._id,
-      provider: "stripe",
-      sessionId: checkoutSession.id,
-      amount: total,
-      currency: "PKR",
-      status: "pending",
-      paymentExpiresAt
-    })
+    try {
+      await reserveSession.withTransaction(async () => {
+        const updatedReservation =
+          await InventoryReservationRepository.updateSessionId(
+            reservation._id,
+            checkoutSession.id,
+            reserveSession
+          )
 
+        if (!updatedReservation) {
+          throw new AppError(
+            "Unable to attach Stripe session to inventory reservation.",
+            HTTP_STATUS.CONFLICT
+          )
+        }
+
+        await PaymentRepository.createPayment(
+          {
+            orderId: order._id,
+            provider: "stripe",
+            sessionId: checkoutSession.id,
+            amount: total,
+            currency: "PKR",
+            status: "pending",
+            paymentExpiresAt
+          },
+          reserveSession
+        )
+      })
+    } finally {
+      await reserveSession.endSession()
+    }
     await ActivityLog.create({
       userId: customerId,
       action: "STRIPE_CHECKOUT_CREATED",
@@ -206,6 +287,14 @@ class StripePaymentManager {
         HTTP_STATUS.NOT_FOUND
       )
     }
+    const reservations = await InventoryReservationRepository.findByOrderId(
+      order._id
+    )
+
+    let activeReservation = reservations.find(
+      (reservation) => reservation.status === "reserved"
+    )
+
     if (
       ["refund_pending", "refund_failed", "refunded"].includes(payment?.status)
     ) {
@@ -246,10 +335,10 @@ class StripePaymentManager {
       )
     }
 
-    if (payment.status === "pending" && payment.sessionId) {
-      const existingSession = await stripe.checkout.sessions.retrieve(
-        payment.sessionId
-      )
+    const sessionId = activeReservation?.stripeSessionId || payment.sessionId
+
+    if (sessionId) {
+      const existingSession = await stripe.checkout.sessions.retrieve(sessionId)
 
       if (existingSession.status === "open" && existingSession.url) {
         return {
@@ -257,6 +346,103 @@ class StripePaymentManager {
           checkoutUrl: existingSession.url
         }
       }
+
+      if (existingSession.status === "complete") {
+        throw new AppError(
+          "This checkout session is already completed. Payment confirmation is pending.",
+          HTTP_STATUS.CONFLICT
+        )
+      }
+
+      if (existingSession.status === "expired" && activeReservation) {
+        const dbSession = await mongoose.startSession()
+
+        try {
+          await dbSession.withTransaction(async () => {
+            const released =
+              await InventoryReservationRepository.transitionStatus(
+                activeReservation._id,
+                "reserved",
+                "released",
+                dbSession
+              )
+
+            if (!released) {
+              throw new AppError(
+                "Reservation was already processed. Please retry.",
+                HTTP_STATUS.CONFLICT
+              )
+            }
+
+            await OrderStockManager.releaseReservation(
+              activeReservation.items,
+              dbSession
+            )
+          })
+
+          activeReservation = null
+        } finally {
+          await dbSession.endSession()
+        }
+      }
+    }
+
+    if (activeReservation) {
+      throw new AppError(
+        "An active inventory reservation already exists for this order.",
+        HTTP_STATUS.CONFLICT
+      )
+    }
+
+    let reservation
+
+    const dbSession = await mongoose.startSession()
+
+    try {
+      await dbSession.withTransaction(async () => {
+        const existingReservation =
+          await InventoryReservationRepository.findActiveByOrderId(
+            order._id,
+            dbSession
+          )
+
+        if (existingReservation) {
+          throw new AppError(
+            "An active inventory reservation already exists for this order.",
+            HTTP_STATUS.CONFLICT
+          )
+        }
+
+        await OrderStockManager.reserveStock(order.items, dbSession)
+
+        const [createdReservation] =
+          await InventoryReservationRepository.createReservation(
+            {
+              orderId: order._id,
+              items: OrderStockManager.aggregateItems(order.items),
+              stripeSessionId: null,
+              status: "reserved"
+            },
+            dbSession
+          )
+
+        reservation = createdReservation
+
+        const updatedOrder = await OrderRepository.updateOrderForPaymentRetry(
+          order._id,
+          paymentExpiresAt,
+          dbSession
+        )
+
+        if (!updatedOrder) {
+          throw new AppError(
+            "Unable to prepare order for payment retry.",
+            HTTP_STATUS.CONFLICT
+          )
+        }
+      })
+    } finally {
+      await dbSession.endSession()
     }
 
     const lineItems = order.items.map((item) => ({

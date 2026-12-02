@@ -30,7 +30,7 @@ class OrderRepository {
       .session(session)
       .lean()
   }
-  static decreaseStockForOrder(operations, session) {
+  static bulkUpdateProducts(operations, session) {
     return Product.bulkWrite(operations, { session })
   }
 

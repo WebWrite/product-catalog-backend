@@ -34,8 +34,8 @@ const inventoryReservationSchema = new mongoose.Schema(
     },
     stripeSessionId: {
       type: String,
-      required: true,
-      unique: true
+      default: null,
+      trim: true
     },
     status: {
       type: String,
@@ -48,7 +48,15 @@ const inventoryReservationSchema = new mongoose.Schema(
 )
 
 inventoryReservationSchema.index({ status: 1, createdAt: 1 })
-
+inventoryReservationSchema.index(
+  { stripeSessionId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      stripeSessionId: { $type: "string" }
+    }
+  }
+)
 const InventoryReservation = mongoose.model(
   "InventoryReservation",
   inventoryReservationSchema
