@@ -115,6 +115,12 @@ class AdminManager {
 
     const stockWasProvided = Object.hasOwn(data, "stock")
     const previousStock = currentProduct.stock
+    if (stockWasProvided && data.stock < (currentProduct.reservedStock ?? 0)) {
+      throw new AppError(
+        ERROR_MESSAGES.STOCK_BELOW_RESERVED,
+        HTTP_STATUS.BAD_REQUEST
+      )
+    }
     const stockChanged = stockWasProvided && data.stock !== previousStock
 
     if (imageBuffer) {

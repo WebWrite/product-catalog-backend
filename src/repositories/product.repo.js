@@ -204,23 +204,40 @@ export const updateProductStockByOwner = async (
   currentStock
 ) =>
   Product.findOneAndUpdate(
-    { _id: productId, sellerId, stock: currentStock },
+    {
+      _id: productId,
+      sellerId,
+      stock: currentStock,
+      $expr: { $gte: [stock, { $ifNull: ["$reservedStock", 0] }] }
+    },
     { $set: { stock } },
     { returnDocument: "after", runValidators: true }
   ).lean()
 
 export const findProductByOwner = async (productId, sellerId) =>
-  Product.findOne({ _id: productId, sellerId }).select("_id image stock").lean()
+  Product.findOne({ _id: productId, sellerId })
+    .select("_id image stock reservedStock")
+    .lean()
 
 export const updateProductByOwner = async (productId, sellerId, data) =>
   Product.findOneAndUpdate(
-    { _id: productId, sellerId },
+    {
+      _id: productId,
+      sellerId,
+      ...(Object.hasOwn(data, "stock") && {
+        $expr: {
+          $gte: [data.stock, { $ifNull: ["$reservedStock", 0] }]
+        }
+      })
+    },
     { $set: data },
     { returnDocument: "after", runValidators: true }
   ).lean()
 
 export const findProductStockByOwner = async (productId, sellerId) =>
-  Product.findOne({ _id: productId, sellerId }).select("_id stock").lean()
+  Product.findOne({ _id: productId, sellerId })
+    .select("_id stock reservedStock")
+    .lean()
 
 export const findAllProducts = async (options) => {
   const search = options.search?.trim()

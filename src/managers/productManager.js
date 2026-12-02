@@ -136,6 +136,12 @@ export const updateProductStockManager = async (productId, sellerId, stock) => {
   if (!currentProduct) {
     throw new AppError(ERROR_MESSAGES.PRODUCT_NOT_FOUND, HTTP_STATUS.NOT_FOUND)
   }
+  if (stock < (currentProduct.reservedStock ?? 0)) {
+    throw new AppError(
+      ERROR_MESSAGES.STOCK_BELOW_RESERVED,
+      HTTP_STATUS.BAD_REQUEST
+    )
+  }
   const previousStock = currentProduct.stock
 
   if (currentProduct.stock === stock) return currentProduct
@@ -188,6 +194,12 @@ export const updateProductManager = async (
 
   const stockWasProvided = Object.hasOwn(data, "stock")
   const previousStock = currentProduct.stock
+  if (stockWasProvided && data.stock < (currentProduct.reservedStock ?? 0)) {
+    throw new AppError(
+      ERROR_MESSAGES.STOCK_BELOW_RESERVED,
+      HTTP_STATUS.BAD_REQUEST
+    )
+  }
   const stockChanged = stockWasProvided && data.stock !== previousStock
 
   if (imageBuffer) {

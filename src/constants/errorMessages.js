@@ -38,6 +38,7 @@ export const ERROR_MESSAGES = Object.freeze({
   CART_QUANTITY_EXCEED: "Maximum quantity is 25.",
   LOW_STOCK: "Low stock",
   PRODUCT_NOT_FOUND: "Product not found or unavailable",
+  STOCK_BELOW_RESERVED: "Product stock cannot be lower than reserved stock.",
   CART_ITEM_NOT_FOUND: "Cart not found",
   EMPTY_CART: "Empty Cart",
   SELLER_NOT_FOUND: "Seller not found.",
