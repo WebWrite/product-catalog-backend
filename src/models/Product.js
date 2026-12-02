@@ -68,6 +68,11 @@ const productSchema = new mongoose.Schema(
       min: 0,
       default: 0
     },
+    reservedStock: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
 
     status: {
       type: String,

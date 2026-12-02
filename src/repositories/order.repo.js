@@ -26,7 +26,7 @@ const populateOrderList = (query) =>
 class OrderRepository {
   static findProductsForOrder(productIds, session) {
     return Product.find({ _id: { $in: productIds } })
-      .select("_id sellerId name price stock status sizes")
+      .select("_id sellerId name price stock reservedStock status sizes")
       .session(session)
       .lean()
   }
