@@ -19,16 +19,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify token
-        env:
-          TOKEN: ${{ secrets.SECOND_ACCOUNT_TOKEN }}
-        run: |
-          if [ -z "$TOKEN" ]; then
-            echo "ERROR: Token is missing!"
-            exit 1
-          fi
-          echo "Token detected successfully."
-
       - name: Push to second account
         env:
           TOKEN: ${{ secrets.SECOND_ACCOUNT_TOKEN }}
@@ -38,4 +28,4 @@ jobs:
 
           git remote add destination "https://x-access-token:${TOKEN}@github.com/mohsinnaveedofficial/product-catalog-backend.git"
 
-          git push destination HEAD:main
+          git push destination HEAD:main --force
