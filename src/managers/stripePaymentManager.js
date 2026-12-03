@@ -103,11 +103,12 @@ class StripePaymentManager {
     const products = await OrderRepository.findProductsForOrder(
       cart.items.map((item) => item.productId)
     )
+    const productMap = new Map(
+      products.map((product) => [product._id.toString(), product])
+    )
 
     const items = cart.items.map((cartItem) => {
-      const product = products.find(
-        (item) => item._id.toString() === cartItem.productId.toString()
-      )
+      const product = productMap.get(cartItem.productId.toString())
 
       if (!product || product.status !== "active") {
         throw new AppError(
