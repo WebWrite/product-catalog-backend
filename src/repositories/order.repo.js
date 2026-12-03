@@ -222,6 +222,24 @@ class OrderRepository {
     )
   }
 
+  static cancelAllPendingOrderItems(orderId, session, customerId) {
+    return Order.findOneAndUpdate(
+      {
+        _id: orderId,
+        ...(customerId && { customerId }),
+        items: { $not: { $elemMatch: { status: { $ne: "pending" } } } },
+        "items.0": { $exists: true }
+      },
+      { $set: { "items.$[item].status": "cancelled" } },
+      {
+        arrayFilters: [{ "item.status": "pending" }],
+        returnDocument: "after",
+        session,
+        runValidators: true
+      }
+    )
+  }
+
   static findCustomerOrder(orderId, customerId, session) {
     return Order.findOne({ _id: orderId, customerId }).session(session)
   }

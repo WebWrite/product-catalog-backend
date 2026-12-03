@@ -15,6 +15,7 @@ import {
 import OrderRepository from "../repositories/order.repo.js"
 import transport from "../config/mailer.config.js"
 import StripePaymentManager from "./stripePaymentManager.js"
+import InventoryReservationManager from "./inventoryReservationManager.js"
 
 class AdminManager {
   static async getActivityLogs({ filter, page, limit }) {
@@ -256,13 +257,31 @@ class AdminManager {
             HTTP_STATUS.BAD_REQUEST
           )
         }
-        updatedOrder = await AdminRepository.updateOrderItemStatus(
-          orderId,
-          itemId,
-          item.status,
-          status,
-          session
-        )
+        if (status === "cancelled" && order.paymentMethod === "STRIPE") {
+          if (!order.items.every((orderItem) => orderItem.status === "pending")) {
+            throw new AppError(
+              "A Stripe order can only be cancelled while all items are pending.",
+              HTTP_STATUS.CONFLICT
+            )
+          }
+
+          updatedOrder = await OrderRepository.cancelAllPendingOrderItems(
+            orderId,
+            session
+          )
+          await InventoryReservationManager.releaseActiveForOrder(
+            orderId,
+            session
+          )
+        } else {
+          updatedOrder = await AdminRepository.updateOrderItemStatus(
+            orderId,
+            itemId,
+            item.status,
+            status,
+            session
+          )
+        }
 
         if (!updatedOrder) {
           throw new AppError(
@@ -274,7 +293,7 @@ class AdminManager {
           shouldExpireStripeSession = true
         }
 
-        if (status === "cancelled") {
+        if (status === "cancelled" && order.paymentMethod === "COD") {
           await OrderRepository.restoreOrderItemStock(item, session)
         }
       })
@@ -282,13 +301,14 @@ class AdminManager {
         await StripePaymentManager.expireCheckoutSessionForOrder(orderId)
       }
 
-      const updatedItem = updatedOrder.items.find(
-        (item) => item._id.toString() === itemId
-      )
+      const updatedItems =
+        status === "cancelled" && updatedOrder.paymentMethod === "STRIPE"
+          ? updatedOrder.items.filter((orderItem) => orderItem.status === "cancelled")
+          : [updatedOrder.items.find((orderItem) => orderItem._id.toString() === itemId)]
 
       return {
         _id: updatedOrder._id,
-        items: [updatedItem]
+        items: updatedItems
       }
     } finally {
       await session.endSession()

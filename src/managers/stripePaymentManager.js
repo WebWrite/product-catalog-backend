@@ -13,6 +13,17 @@ import {
 import mongoose from "mongoose"
 import OrderStockManager from "./orderStockManager.js"
 import InventoryReservationRepository from "../repositories/inventoryReservation.repo.js"
+import inventoryReservationQueue from "../queues/inventoryReservationQueue.js"
+
+const scheduleReservationRelease = (reservation) =>
+  inventoryReservationQueue.add(
+    "release-expired-reservation",
+    { reservationId: reservation._id.toString() },
+    {
+      jobId: `reservation-release-${reservation._id}`,
+      delay: 31 * 60 * 1000
+    }
+  )
 
 class StripePaymentManager {
   static async createStripeCheckout(
@@ -128,7 +139,7 @@ class StripePaymentManager {
 
     const total = subtotal + SHIPPING_COST
 
-    const paymentExpiresAt = new Date(Date.now() + 30 * 60 * 1000)
+    const paymentExpiresAt = new Date(Date.now() + 29 * 60 * 1000)
 
     let order
     let reservation
@@ -177,6 +188,8 @@ class StripePaymentManager {
     } finally {
       await dbSession.endSession()
     }
+
+    await scheduleReservationRelease(reservation)
 
     const lineItems = items.map((item) => ({
       price_data: {
@@ -410,7 +423,7 @@ class StripePaymentManager {
       }
     }
 
-    const paymentExpiresAt = new Date(Date.now() + 30 * 60 * 1000)
+    const paymentExpiresAt = new Date(Date.now() + 29 * 60 * 1000)
 
     let reservation = activeReservation
 
@@ -463,6 +476,8 @@ class StripePaymentManager {
       } finally {
         await dbSession.endSession()
       }
+
+      await scheduleReservationRelease(reservation)
     }
 
     const lineItems = order.items.map((item) => ({
@@ -565,7 +580,7 @@ class StripePaymentManager {
 
   static async expireCheckoutSessionForOrder(orderId) {
     const reservation =
-      await InventoryReservationRepository.findActiveByOrderId(orderId)
+      await InventoryReservationRepository.findLatestByOrderId(orderId)
 
     if (!reservation?.stripeSessionId) return
 

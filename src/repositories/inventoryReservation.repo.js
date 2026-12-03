@@ -15,6 +15,12 @@ class InventoryReservationRepository {
     return InventoryReservation.find({ orderId }).session(session ?? null)
   }
 
+  static findLatestByOrderId(orderId, session) {
+    return InventoryReservation.findOne({ orderId })
+      .sort({ createdAt: -1 })
+      .session(session ?? null)
+  }
+
   static updateSessionId(reservationId, stripeSessionId, session) {
     return InventoryReservation.findOneAndUpdate(
       {

@@ -4,6 +4,7 @@ import mongoose from "mongoose"
 import bullmqRedis from "../config/bullmqRedis.js"
 import { connectDB } from "../config/database.config.js"
 import OrderManager from "../managers/orderManager.js"
+import InventoryReservationManager from "../managers/inventoryReservationManager.js"
 
 const refundWorker = async () => {
   await connectDB()
@@ -14,6 +15,18 @@ const refundWorker = async () => {
       const { paymentId } = job.data
 
       return OrderManager.processStripeRefund(paymentId)
+    },
+    {
+      connection: bullmqRedis,
+      concurrency: 3
+    }
+  )
+
+  const inventoryReservationWorker = new Worker(
+    "inventory-reservations",
+    async (job) => {
+      const { reservationId } = job.data
+      return InventoryReservationManager.releaseIfStillReserved(reservationId)
     },
     {
       connection: bullmqRedis,
@@ -33,17 +46,31 @@ const refundWorker = async () => {
     console.error("Refund worker error:", error.message)
   })
 
-  console.log("Refund worker started")
+  inventoryReservationWorker.on("completed", (job, result) => {
+    console.log(
+      `Inventory reservation job ${job.id} completed (${result.released ? "released" : "already processed"})`
+    )
+  })
 
-  return worker
+  inventoryReservationWorker.on("failed", (job, error) => {
+    console.error(`Inventory reservation job ${job?.id} failed:`, error.message)
+  })
+
+  inventoryReservationWorker.on("error", (error) => {
+    console.error("Inventory reservation worker error:", error.message)
+  })
+
+  console.log("Refund and inventory reservation workers started")
+
+  return { refundWorker: worker, inventoryReservationWorker }
 }
 
-const worker = await refundWorker()
+const workers = await refundWorker()
 
 const shutdown = async () => {
   console.log("Shutting down refund worker...")
 
-  await worker.close()
+  await Promise.all(Object.values(workers).map((worker) => worker.close()))
   await mongoose.disconnect()
   await bullmqRedis.quit()
 
