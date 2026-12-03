@@ -26,11 +26,11 @@ const populateOrderList = (query) =>
 class OrderRepository {
   static findProductsForOrder(productIds, session) {
     return Product.find({ _id: { $in: productIds } })
-      .select("_id sellerId name price stock status sizes")
+      .select("_id sellerId name price stock reservedStock status sizes")
       .session(session)
       .lean()
   }
-  static decreaseStockForOrder(operations, session) {
+  static bulkUpdateProducts(operations, session) {
     return Product.bulkWrite(operations, { session })
   }
 
@@ -215,6 +215,24 @@ class OrderRepository {
         $set: { "items.$.status": "cancelled" }
       },
       {
+        returnDocument: "after",
+        session,
+        runValidators: true
+      }
+    )
+  }
+
+  static cancelAllPendingOrderItems(orderId, session, customerId) {
+    return Order.findOneAndUpdate(
+      {
+        _id: orderId,
+        ...(customerId && { customerId }),
+        items: { $not: { $elemMatch: { status: { $ne: "pending" } } } },
+        "items.0": { $exists: true }
+      },
+      { $set: { "items.$[item].status": "cancelled" } },
+      {
+        arrayFilters: [{ "item.status": "pending" }],
         returnDocument: "after",
         session,
         runValidators: true
@@ -557,7 +575,7 @@ class OrderRepository {
     )
   }
 
-  static updateOrderForPaymentRetry(orderId, paymentExpiresAt) {
+  static updateOrderForPaymentRetry(orderId, paymentExpiresAt, session) {
     return Order.findOneAndUpdate(
       {
         _id: orderId,
@@ -571,7 +589,8 @@ class OrderRepository {
       },
       {
         returnDocument: "after",
-        runValidators: true
+        runValidators: true,
+        session
       }
     )
   }

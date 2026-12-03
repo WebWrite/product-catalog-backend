@@ -5,6 +5,7 @@ import OrderRepository from "../repositories/order.repo.js"
 import CartRepository from "../repositories/cart.repo.js"
 import ActivityLog from "../models/AcitivtyLog.js"
 import OrderStockManager from "./orderStockManager.js"
+import InventoryReservationManager from "./inventoryReservationManager.js"
 import {
   SHIPPING_COST,
   getProductSize,
@@ -161,6 +162,8 @@ class OrderManager {
 
     try {
       let updatedOrder
+      let shouldExpireStripeSession = false
+      let isStripeOrder = false
 
       await session.withTransaction(async () => {
         const order = await OrderRepository.findCustomerOrder(
@@ -186,12 +189,38 @@ class OrderManager {
           )
         }
 
-        updatedOrder = await OrderRepository.cancelPendingOrderItem(
-          orderId,
-          itemId,
-          customerId,
-          session
-        )
+        if (order.paymentMethod === "STRIPE") {
+          isStripeOrder = true
+          if (!order.items.every((orderItem) => orderItem.status === "pending")) {
+            throw new AppError(
+              "A Stripe order can only be cancelled while all items are pending.",
+              HTTP_STATUS.CONFLICT
+            )
+          }
+
+          updatedOrder = await OrderRepository.cancelAllPendingOrderItems(
+            orderId,
+            session,
+            customerId
+          )
+
+          await InventoryReservationManager.releaseActiveForOrder(
+            orderId,
+            session
+          )
+          shouldExpireStripeSession = true
+        } else {
+          updatedOrder = await OrderRepository.cancelPendingOrderItem(
+            orderId,
+            itemId,
+            customerId,
+            session
+          )
+
+          if (order.paymentMethod === "COD") {
+            await OrderStockManager.restoreOrderItemStock(item, session)
+          }
+        }
 
         if (!updatedOrder) {
           throw new AppError(
@@ -200,13 +229,13 @@ class OrderManager {
           )
         }
 
-        if (order.paymentMethod === "COD") {
-          await OrderStockManager.restoreOrderItemStock(item, session)
-        }
       })
+      if (shouldExpireStripeSession) {
+        await StripePaymentManager.expireCheckoutSessionForOrder(orderId)
+      }
 
-      const cancelledItem = updatedOrder.items.find(
-        (item) => item._id.toString() === itemId
+      const cancelledItems = updatedOrder.items.filter(
+        (item) => item.status === "cancelled"
       )
 
       await ActivityLog.create({
@@ -226,7 +255,9 @@ class OrderManager {
       return {
         _id: updatedOrder._id,
         shippingAddress: updatedOrder.shippingAddress,
-        items: [cancelledItem]
+        items: isStripeOrder ? cancelledItems : [
+          updatedOrder.items.find((item) => item._id.toString() === itemId)
+        ]
       }
     } finally {
       await session.endSession()
@@ -259,6 +290,7 @@ class OrderManager {
 
     try {
       let updatedOrder
+      let shouldExpireStripeSession = false
 
       await session.withTransaction(async () => {
         const order = await OrderRepository.findSellerOrderItem(
@@ -304,14 +336,32 @@ class OrderManager {
           )
         }
 
-        updatedOrder = await OrderRepository.updateSellerOrderItemStatus(
-          orderId,
-          itemId,
-          sellerId,
-          item.status,
-          status,
-          session
-        )
+        if (status === "cancelled" && order.paymentMethod === "STRIPE") {
+          if (!order.items.every((orderItem) => orderItem.status === "pending")) {
+            throw new AppError(
+              "A Stripe order can only be cancelled while all items are pending.",
+              HTTP_STATUS.CONFLICT
+            )
+          }
+
+          updatedOrder = await OrderRepository.cancelAllPendingOrderItems(
+            orderId,
+            session
+          )
+          await InventoryReservationManager.releaseActiveForOrder(
+            orderId,
+            session
+          )
+        } else {
+          updatedOrder = await OrderRepository.updateSellerOrderItemStatus(
+            orderId,
+            itemId,
+            sellerId,
+            item.status,
+            status,
+            session
+          )
+        }
 
         if (!updatedOrder) {
           throw new AppError(
@@ -319,15 +369,22 @@ class OrderManager {
             HTTP_STATUS.CONFLICT
           )
         }
+        if (status === "cancelled" && order.paymentMethod === "STRIPE") {
+          shouldExpireStripeSession = true
+        }
 
         if (status === "cancelled" && order.paymentMethod === "COD") {
           await OrderStockManager.restoreOrderItemStock(item, session)
         }
       })
+      if (shouldExpireStripeSession) {
+        await StripePaymentManager.expireCheckoutSessionForOrder(orderId)
+      }
 
-      const updatedItem = updatedOrder.items.find(
-        (item) => item._id.toString() === itemId
-      )
+      const updatedItems =
+        status === "cancelled" && updatedOrder.paymentMethod === "STRIPE"
+          ? updatedOrder.items.filter((orderItem) => orderItem.status === "cancelled")
+          : [updatedOrder.items.find((orderItem) => orderItem._id.toString() === itemId)]
 
       await ActivityLog.create({
         userId: sellerId,
@@ -346,7 +403,7 @@ class OrderManager {
 
       return {
         _id: updatedOrder._id,
-        items: [updatedItem]
+        items: updatedItems
       }
     } finally {
       await session.endSession()

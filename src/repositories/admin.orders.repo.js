@@ -53,7 +53,14 @@ export default class AdminOrdersRepository {
 
   static async updateProductByAdmin(productId, data) {
     return Product.findOneAndUpdate(
-      { _id: productId },
+      {
+        _id: productId,
+        ...(Object.hasOwn(data, "stock") && {
+          $expr: {
+            $gte: [data.stock, { $ifNull: ["$reservedStock", 0] }]
+          }
+        })
+      },
       { $set: data },
       { returnDocument: "after", runValidators: true }
     ).lean()

@@ -1,8 +1,10 @@
 import Payment from "../models/Payment.js"
 
 class PaymentRepository {
-  static findByOrderId(orderId) {
-    return Payment.findOne({ orderId }).lean()
+  static findByOrderId(orderId, session) {
+    return Payment.findOne({ orderId })
+      .session(session ?? null)
+      .lean()
   }
 
   static findBySessionId(sessionId, session) {
@@ -34,19 +36,29 @@ class PaymentRepository {
     )
   }
 
-  static updatePaymentByOrderId(orderId, updates) {
+  static updatePaymentByOrderId(orderId, updates, session) {
     return Payment.findOneAndUpdate(
       { orderId },
       { $set: updates },
       {
         returnDocument: "after",
-        runValidators: true
+        runValidators: true,
+        session
       }
     )
   }
-  static markRefundPending(sessionId, paymentIntentId, session) {
+  static markRefundPendingByOrderId(
+    orderId,
+    sessionId,
+    paymentIntentId,
+    session
+  ) {
     return Payment.findOneAndUpdate(
-      { sessionId, status: "pending" },
+      {
+        orderId,
+        sessionId,
+        status: "pending"
+      },
       {
         $set: {
           status: "refund_pending",
@@ -61,7 +73,6 @@ class PaymentRepository {
       }
     )
   }
-
   static updateRefundDetails(paymentId, refund) {
     const statusMap = {
       pending: "refund_pending",
@@ -141,6 +152,28 @@ class PaymentRepository {
         runValidators: true
       }
     )
+  }
+  static updatePaymentByOrderAndSessionId(
+    orderId,
+    sessionId,
+    updates,
+    session
+  ) {
+    return Payment.findOneAndUpdate(
+      { orderId, sessionId },
+      { $set: updates },
+      {
+        returnDocument: "after",
+        runValidators: true,
+        session
+      }
+    )
+  }
+
+  static findByOrderAndSessionId(orderId, sessionId, session) {
+    return Payment.findOne({ orderId, sessionId })
+      .session(session ?? null)
+      .lean()
   }
 }
 

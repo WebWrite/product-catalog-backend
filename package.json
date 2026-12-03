@@ -4,8 +4,9 @@
   "description": "",
   "main": "src/server.js",
   "scripts": {
-    "start": "node src/server.js",
-    "dev": "nodemon src/server.js",
+    "start": "node src/start.js",
+    "start:server": "node src/server.js",
+    "dev": "nodemon --signal SIGTERM src/start.js",
     "worker": "node src/workers/refundWorker.js",
     "seed-admin": "node src/scripts/seed.admin.script.js",
     "lint": "eslint .",
