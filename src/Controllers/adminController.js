@@ -157,6 +157,7 @@ class AdminController {
       category,
       inStock
     }
+    //get all products
     const products = await AdminManager.getAllProduct(options)
     return res.status(HTTP_STATUS.OK).json({
       success: true,
