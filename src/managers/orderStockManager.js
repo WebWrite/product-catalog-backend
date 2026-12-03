@@ -3,7 +3,7 @@ import { HTTP_STATUS } from "../constants/statusCodes.js"
 import OrderRepository from "../repositories/order.repo.js"
 
 class OrderStockManager {
-  static async decreaseStock(items, session) {
+  static aggregateItems(items) {
     const quantities = new Map()
 
     for (const item of items) {
@@ -15,7 +15,16 @@ class OrderStockManager {
       )
     }
 
-    const operations = [...quantities].map(([productId, quantity]) => ({
+    return [...quantities].map(([productId, quantity]) => ({
+      productId,
+      quantity
+    }))
+  }
+
+  static async decreaseStock(items, session) {
+    const quantities = this.aggregateItems(items)
+
+    const operations = quantities.map(({ productId, quantity }) => ({
       updateOne: {
         filter: {
           _id: productId,
@@ -25,17 +34,12 @@ class OrderStockManager {
           }
         },
         update: {
-          $inc: {
-            stock: -quantity
-          }
+          $inc: { stock: -quantity }
         }
       }
     }))
 
-    const result = await OrderRepository.decreaseStockForOrder(
-      operations,
-      session
-    )
+    const result = await OrderRepository.bulkUpdateProducts(operations, session)
 
     if (result.matchedCount !== operations.length) {
       throw new AppError(
@@ -84,18 +88,9 @@ class OrderStockManager {
   }
 
   static async reserveStock(items, session) {
-    const quantities = new Map()
+    const quantities = this.aggregateItems(items)
 
-    for (const item of items) {
-      const productId = item.productId.toString()
-
-      quantities.set(
-        productId,
-        (quantities.get(productId) || 0) + item.quantity
-      )
-    }
-
-    const operations = [...quantities].map(([productId, quantity]) => ({
+    const operations = quantities.map(({ productId, quantity }) => ({
       updateOne: {
         filter: {
           _id: productId,
@@ -105,17 +100,11 @@ class OrderStockManager {
           }
         },
         update: {
-          $inc: {
-            reservedStock: quantity
-          }
+          $inc: { reservedStock: quantity }
         }
       }
     }))
-
-    const result = await OrderRepository.decreaseStockForOrder(
-      operations,
-      session
-    )
+    const result = await OrderRepository.bulkUpdateProducts(operations, session)
 
     if (result.matchedCount !== operations.length) {
       throw new AppError(
@@ -128,35 +117,21 @@ class OrderStockManager {
   }
 
   static async releaseReservation(items, session) {
-    const quantities = new Map()
+    const quantities = this.aggregateItems(items)
 
-    for (const item of items) {
-      const productId = item.productId.toString()
-
-      quantities.set(
-        productId,
-        (quantities.get(productId) || 0) + item.quantity
-      )
-    }
-
-    const operations = [...quantities].map(([productId, quantity]) => ({
+    const operations = quantities.map(({ productId, quantity }) => ({
       updateOne: {
         filter: {
           _id: productId,
           reservedStock: { $gte: quantity }
         },
         update: {
-          $inc: {
-            reservedStock: -quantity
-          }
+          $inc: { reservedStock: -quantity }
         }
       }
     }))
 
-    const result = await OrderRepository.decreaseStockForOrder(
-      operations,
-      session
-    )
+    const result = await OrderRepository.bulkUpdateProducts(operations, session)
 
     if (result.matchedCount !== operations.length) {
       throw new AppError(
@@ -169,23 +144,14 @@ class OrderStockManager {
   }
 
   static async commitReservation(items, session) {
-    const quantities = new Map()
+    const quantities = this.aggregateItems(items)
 
-    for (const item of items) {
-      const productId = item.productId.toString()
-
-      quantities.set(
-        productId,
-        (quantities.get(productId) || 0) + item.quantity
-      )
-    }
-
-    const operations = [...quantities].map(([productId, quantity]) => ({
+    const operations = quantities.map(({ productId, quantity }) => ({
       updateOne: {
         filter: {
           _id: productId,
-          reservedStock: { $gte: quantity },
-          stock: { $gte: quantity }
+          stock: { $gte: quantity },
+          reservedStock: { $gte: quantity }
         },
         update: {
           $inc: {
@@ -196,10 +162,7 @@ class OrderStockManager {
       }
     }))
 
-    const result = await OrderRepository.decreaseStockForOrder(
-      operations,
-      session
-    )
+    const result = await OrderRepository.bulkUpdateProducts(operations, session)
 
     if (result.matchedCount !== operations.length) {
       throw new AppError(

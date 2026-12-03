@@ -14,6 +14,7 @@ import {
 } from "../utils/cloudinary.util.js"
 import OrderRepository from "../repositories/order.repo.js"
 import transport from "../config/mailer.config.js"
+import StripePaymentManager from "./stripePaymentManager.js"
 
 class AdminManager {
   static async getActivityLogs({ filter, page, limit }) {
@@ -211,6 +212,7 @@ class AdminManager {
     const session = await mongoose.startSession()
 
     try {
+      let shouldExpireStripeSession = false
       let updatedOrder
 
       await session.withTransaction(async () => {
@@ -268,11 +270,17 @@ class AdminManager {
             HTTP_STATUS.CONFLICT
           )
         }
+        if (status === "cancelled" && order.paymentMethod === "STRIPE") {
+          shouldExpireStripeSession = true
+        }
 
         if (status === "cancelled") {
           await OrderRepository.restoreOrderItemStock(item, session)
         }
       })
+      if (shouldExpireStripeSession) {
+        await StripePaymentManager.expireCheckoutSessionForOrder(orderId)
+      }
 
       const updatedItem = updatedOrder.items.find(
         (item) => item._id.toString() === itemId

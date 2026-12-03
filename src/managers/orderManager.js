@@ -161,6 +161,7 @@ class OrderManager {
 
     try {
       let updatedOrder
+      let shouldExpireStripeSession = false
 
       await session.withTransaction(async () => {
         const order = await OrderRepository.findCustomerOrder(
@@ -203,7 +204,13 @@ class OrderManager {
         if (order.paymentMethod === "COD") {
           await OrderStockManager.restoreOrderItemStock(item, session)
         }
+        if (order.paymentMethod === "STRIPE" && item.status === "pending") {
+          shouldExpireStripeSession = true
+        }
       })
+      if (shouldExpireStripeSession) {
+        await StripePaymentManager.expireCheckoutSessionForOrder(orderId)
+      }
 
       const cancelledItem = updatedOrder.items.find(
         (item) => item._id.toString() === itemId
@@ -259,6 +266,7 @@ class OrderManager {
 
     try {
       let updatedOrder
+      let shouldExpireStripeSession = false
 
       await session.withTransaction(async () => {
         const order = await OrderRepository.findSellerOrderItem(
@@ -319,11 +327,17 @@ class OrderManager {
             HTTP_STATUS.CONFLICT
           )
         }
+        if (status === "cancelled" && order.paymentMethod === "STRIPE") {
+          shouldExpireStripeSession = true
+        }
 
         if (status === "cancelled" && order.paymentMethod === "COD") {
           await OrderStockManager.restoreOrderItemStock(item, session)
         }
       })
+      if (shouldExpireStripeSession) {
+        await StripePaymentManager.expireCheckoutSessionForOrder(orderId)
+      }
 
       const updatedItem = updatedOrder.items.find(
         (item) => item._id.toString() === itemId

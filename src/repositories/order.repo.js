@@ -30,7 +30,7 @@ class OrderRepository {
       .session(session)
       .lean()
   }
-  static decreaseStockForOrder(operations, session) {
+  static bulkUpdateProducts(operations, session) {
     return Product.bulkWrite(operations, { session })
   }
 
@@ -557,7 +557,7 @@ class OrderRepository {
     )
   }
 
-  static updateOrderForPaymentRetry(orderId, paymentExpiresAt) {
+  static updateOrderForPaymentRetry(orderId, paymentExpiresAt, session) {
     return Order.findOneAndUpdate(
       {
         _id: orderId,
@@ -571,7 +571,8 @@ class OrderRepository {
       },
       {
         returnDocument: "after",
-        runValidators: true
+        runValidators: true,
+        session
       }
     )
   }
