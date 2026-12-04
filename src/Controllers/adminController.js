@@ -320,9 +320,38 @@ class AdminController {
   }
 
   static async findCusomterOrders(req, res) {
-    let id = req.params.id
-    let orders = await AdminManager.findOneCustomerOrder(id)
-    return res.status(HTTP_STATUS.OK).json({ success: true, data: orders })
+    const page = Number(req.query.page ?? 1)
+    const limit = Number(req.query.limit ?? 10)
+
+    if (
+      !Number.isSafeInteger(page) ||
+      !Number.isSafeInteger(limit) ||
+      page < 1 ||
+      limit < 1 ||
+      limit > 50
+    ) {
+      throw new AppError(
+        "Invalid pagination parameters.",
+        HTTP_STATUS.BAD_REQUEST
+      )
+    }
+
+    const result = await AdminManager.findOneCustomerOrder(
+      req.params.id,
+      page,
+      limit
+    )
+
+    return res.status(HTTP_STATUS.OK).json({
+      success: true,
+      data: result.orders,
+      pagination: {
+        total: result.total,
+        page,
+        limit,
+        totalPages: Math.ceil(result.total / limit)
+      }
+    })
   }
 
   static async updateCustomer(req, res) {

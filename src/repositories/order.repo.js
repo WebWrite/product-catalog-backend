@@ -604,6 +604,23 @@ class OrderRepository {
       }
     )
   }
+  static markOrderPaymentFailed(orderId, session) {
+    return Order.findOneAndUpdate(
+      {
+        _id: orderId,
+        paymentStatus: "pending"
+      },
+      {
+        $set: { paymentStatus: "failed" },
+        $unset: { paymentExpiresAt: 1 }
+      },
+      {
+        returnDocument: "after",
+        runValidators: true,
+        session
+      }
+    )
+  }
 }
 
 export default OrderRepository

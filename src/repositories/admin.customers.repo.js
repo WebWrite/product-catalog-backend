@@ -31,7 +31,9 @@ export default class AdminCustomersRepository {
           pipeline: [
             {
               $project: {
-                _id: 0,
+                totalOrders: {
+                  $cond: [{ $gt: [{ $size: "$items" }, 0] }, 1, 0]
+                },
                 activeItems: {
                   $filter: {
                     input: "$items",
@@ -44,12 +46,10 @@ export default class AdminCustomersRepository {
             {
               $group: {
                 _id: null,
-                totalOrders: {
-                  $sum: {
-                    $cond: [{ $gt: [{ $size: "$activeItems" }, 0] }, 1, 0]
-                  }
-                },
-                lifetimeSpent: { $sum: { $sum: "$activeItems.itemTotal" } }
+                totalOrders: { $sum: "$totalOrders" },
+                lifetimeSpent: {
+                  $sum: { $sum: "$activeItems.itemTotal" }
+                }
               }
             }
           ],
@@ -146,8 +146,20 @@ export default class AdminCustomersRepository {
     return { customers, pagination: buildPagination(totalCustomers) }
   }
 
-  static async findOneCustomerOrder(id) {
-    return await Order.find({ customerId: id })
+  static async findOneCustomerOrder(id, page, limit) {
+    const skip = (page - 1) * limit
+
+    const [orders, total] = await Promise.all([
+      Order.find({ customerId: id })
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+
+      Order.countDocuments({ customerId: id })
+    ])
+
+    return { orders, total }
   }
 
   static async updateCustomer(id, data) {

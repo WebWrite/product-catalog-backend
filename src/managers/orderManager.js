@@ -191,7 +191,9 @@ class OrderManager {
 
         if (order.paymentMethod === "STRIPE") {
           isStripeOrder = true
-          if (!order.items.every((orderItem) => orderItem.status === "pending")) {
+          if (
+            !order.items.every((orderItem) => orderItem.status === "pending")
+          ) {
             throw new AppError(
               "A Stripe order can only be cancelled while all items are pending.",
               HTTP_STATUS.CONFLICT
@@ -228,7 +230,6 @@ class OrderManager {
             HTTP_STATUS.CONFLICT
           )
         }
-
       })
       if (shouldExpireStripeSession) {
         await StripePaymentManager.expireCheckoutSessionForOrder(orderId)
@@ -255,9 +256,9 @@ class OrderManager {
       return {
         _id: updatedOrder._id,
         shippingAddress: updatedOrder.shippingAddress,
-        items: isStripeOrder ? cancelledItems : [
-          updatedOrder.items.find((item) => item._id.toString() === itemId)
-        ]
+        items: isStripeOrder
+          ? cancelledItems
+          : [updatedOrder.items.find((item) => item._id.toString() === itemId)]
       }
     } finally {
       await session.endSession()
@@ -337,7 +338,9 @@ class OrderManager {
         }
 
         if (status === "cancelled" && order.paymentMethod === "STRIPE") {
-          if (!order.items.every((orderItem) => orderItem.status === "pending")) {
+          if (
+            !order.items.every((orderItem) => orderItem.status === "pending")
+          ) {
             throw new AppError(
               "A Stripe order can only be cancelled while all items are pending.",
               HTTP_STATUS.CONFLICT
@@ -383,8 +386,14 @@ class OrderManager {
 
       const updatedItems =
         status === "cancelled" && updatedOrder.paymentMethod === "STRIPE"
-          ? updatedOrder.items.filter((orderItem) => orderItem.status === "cancelled")
-          : [updatedOrder.items.find((orderItem) => orderItem._id.toString() === itemId)]
+          ? updatedOrder.items.filter(
+              (orderItem) => orderItem.status === "cancelled"
+            )
+          : [
+              updatedOrder.items.find(
+                (orderItem) => orderItem._id.toString() === itemId
+              )
+            ]
 
       await ActivityLog.create({
         userId: sellerId,

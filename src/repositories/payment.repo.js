@@ -175,6 +175,24 @@ class PaymentRepository {
       .session(session ?? null)
       .lean()
   }
+  static markPaymentFailed(orderId, sessionId, session) {
+    return Payment.findOneAndUpdate(
+      {
+        orderId,
+        sessionId,
+        status: "pending"
+      },
+      {
+        $set: { status: "failed" },
+        $unset: { paymentExpiresAt: 1 }
+      },
+      {
+        returnDocument: "after",
+        runValidators: true,
+        session
+      }
+    )
+  }
 }
 
 export default PaymentRepository
