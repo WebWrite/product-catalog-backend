@@ -22,7 +22,12 @@ class StripeWebhookManager {
     }
 
     const refundEvents = ["refund.created", "refund.updated", "refund.failed"]
-
+    if (event.type === "payment_intent.payment_failed") {
+      return StripeCheckoutWebhookManager.handlePaymentIntentFailed(
+        event,
+        requestId
+      )
+    }
     if (refundEvents.includes(event.type)) {
       return RefundManager.handleStripeRefundWebhook(event)
     }

@@ -258,7 +258,9 @@ class AdminManager {
           )
         }
         if (status === "cancelled" && order.paymentMethod === "STRIPE") {
-          if (!order.items.every((orderItem) => orderItem.status === "pending")) {
+          if (
+            !order.items.every((orderItem) => orderItem.status === "pending")
+          ) {
             throw new AppError(
               "A Stripe order can only be cancelled while all items are pending.",
               HTTP_STATUS.CONFLICT
@@ -303,8 +305,14 @@ class AdminManager {
 
       const updatedItems =
         status === "cancelled" && updatedOrder.paymentMethod === "STRIPE"
-          ? updatedOrder.items.filter((orderItem) => orderItem.status === "cancelled")
-          : [updatedOrder.items.find((orderItem) => orderItem._id.toString() === itemId)]
+          ? updatedOrder.items.filter(
+              (orderItem) => orderItem.status === "cancelled"
+            )
+          : [
+              updatedOrder.items.find(
+                (orderItem) => orderItem._id.toString() === itemId
+              )
+            ]
 
       return {
         _id: updatedOrder._id,
@@ -364,8 +372,8 @@ class AdminManager {
     return await AdminRepository.findCustomers(options)
   }
 
-  static async findOneCustomerOrder(id) {
-    return await AdminRepository.findOneCustomerOrder(id)
+  static async findOneCustomerOrder(id, page, limit) {
+    return AdminRepository.findOneCustomerOrder(id, page, limit)
   }
 
   static async updateCustomer(id, data) {

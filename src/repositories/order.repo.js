@@ -460,7 +460,9 @@ class OrderRepository {
     return Order.findOneAndUpdate(
       {
         _id: orderId,
-        paymentStatus: "pending"
+        paymentStatus: {
+          $in: ["pending", "failed"]
+        }
       },
       {
         $set: updates,
@@ -601,6 +603,27 @@ class OrderRepository {
       {
         returnDocument: "after",
         runValidators: true
+      }
+    )
+  }
+  static markOrderPaymentFailed(orderId, session) {
+    return Order.findOneAndUpdate(
+      {
+        _id: orderId,
+        paymentStatus: "pending"
+      },
+      {
+        $set: {
+          paymentStatus: "failed"
+        },
+        $unset: {
+          paymentExpiresAt: 1
+        }
+      },
+      {
+        returnDocument: "after",
+        runValidators: true,
+        session
       }
     )
   }
