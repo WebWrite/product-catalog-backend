@@ -25,7 +25,7 @@ router.post(
 
 router.post(
   "/logout",
-  authentication("accessToken", process.env.ACCESS_TOKEN_SECRET_KEY),
+  refreshAuthentication("refreshToken", process.env.REFRESH_TOKEN_SECRET_KEY),
   asyncHandler(AuthController.Logout)
 )
 router.post(
