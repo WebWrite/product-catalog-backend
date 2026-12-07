@@ -95,33 +95,41 @@ class StripeCheckoutWebhookManager {
             return
           }
 
-          if (payment.status !== "pending") return
+          if (!["pending", "failed"].includes(payment.status)) return
 
-          if (!order || order.paymentStatus !== "pending") return
+          if (!order || !["pending", "failed"].includes(order.paymentStatus)) {
+            return
+          }
 
           if (isFailed) {
             if (isAsyncFailed) {
-              const updatedPayment = await PaymentRepository.markPaymentFailed(
-                order._id,
-                checkoutSession.id,
-                dbSession
-              )
+              if (payment.status === "pending") {
+                const updatedPayment =
+                  await PaymentRepository.markPaymentFailed(
+                    order._id,
+                    checkoutSession.id,
+                    checkoutSession.payment_intent,
+                    dbSession
+                  )
 
-              if (!updatedPayment) return
+                if (!updatedPayment) return
+              }
 
-              const updatedOrder = await OrderRepository.markOrderPaymentFailed(
-                order._id,
-                dbSession
-              )
+              if (order.paymentStatus === "pending") {
+                const updatedOrder =
+                  await OrderRepository.markOrderPaymentFailed(
+                    order._id,
+                    dbSession
+                  )
 
-              if (!updatedOrder) {
-                throw new AppError(
-                  "Unable to update order payment status.",
-                  HTTP_STATUS.CONFLICT
-                )
+                if (!updatedOrder) {
+                  throw new AppError(
+                    "Unable to update order payment status.",
+                    HTTP_STATUS.CONFLICT
+                  )
+                }
               }
             }
-
             if (reservation.status === "reserved") {
               await OrderStockManager.releaseReservation(
                 reservation.items,
@@ -391,6 +399,108 @@ class StripeCheckoutWebhookManager {
           throw error
         }
       }
+    }
+  }
+  static async handlePaymentIntentFailed(event, requestId) {
+    const paymentIntent = event.data.object
+    const { orderId, reservationId } = paymentIntent.metadata || {}
+
+    if (!orderId || !reservationId) return
+
+    const dbSession = await mongoose.startSession()
+
+    try {
+      await dbSession.withTransaction(async () => {
+        const reservations = await InventoryReservationRepository.findByOrderId(
+          orderId,
+          dbSession
+        )
+
+        const reservation = reservations.find(
+          (item) => item._id.toString() === reservationId
+        )
+
+        if (!reservation || reservation.status !== "reserved") return
+
+        const payment = await PaymentRepository.findByOrderAndSessionId(
+          orderId,
+          reservation.stripeSessionId,
+          dbSession
+        )
+
+        const order = await OrderRepository.findOrderById(orderId, dbSession)
+
+        if (!payment || !order) return
+
+        if (
+          !["pending", "failed"].includes(payment.status) ||
+          !["pending", "failed"].includes(order.paymentStatus)
+        ) {
+          return
+        }
+
+        if (
+          payment.paymentIntentId &&
+          payment.paymentIntentId !== paymentIntent.id
+        ) {
+          return
+        }
+
+        // Duplicate failed event: no additional updates or logs.
+        if (payment.status === "failed" && order.paymentStatus === "failed") {
+          return
+        }
+
+        if (payment.status === "pending") {
+          const updatedPayment = await PaymentRepository.markPaymentFailed(
+            orderId,
+            reservation.stripeSessionId,
+            paymentIntent.id,
+            dbSession
+          )
+
+          if (!updatedPayment) return
+        }
+
+        if (order.paymentStatus === "pending") {
+          const updatedOrder = await OrderRepository.markOrderPaymentFailed(
+            orderId,
+            dbSession
+          )
+
+          if (!updatedOrder) {
+            throw new AppError(
+              "Unable to update order payment status.",
+              HTTP_STATUS.CONFLICT
+            )
+          }
+        }
+
+        await ActivityLog.create(
+          [
+            {
+              userId: order.customerId,
+              action: "STRIPE_PAYMENT_FAILED",
+              target: "Payment",
+              role: "customer",
+              status: "failure",
+              message: "Stripe card payment attempt failed",
+              requestId,
+              metadata: {
+                orderId: order._id,
+                paymentId: payment._id,
+                sessionId: reservation.stripeSessionId,
+                paymentIntentId: paymentIntent.id,
+                stripeEventId: event.id,
+                eventType: event.type
+              }
+            }
+          ],
+          { session: dbSession }
+        )
+      })
+    } finally {
+      await dbSession.endSession()
     }
   }
 }

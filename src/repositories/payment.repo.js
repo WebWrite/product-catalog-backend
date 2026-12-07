@@ -175,7 +175,7 @@ class PaymentRepository {
       .session(session ?? null)
       .lean()
   }
-  static markPaymentFailed(orderId, sessionId, session) {
+  static markPaymentFailed(orderId, sessionId, paymentIntentId, session) {
     return Payment.findOneAndUpdate(
       {
         orderId,
@@ -183,8 +183,13 @@ class PaymentRepository {
         status: "pending"
       },
       {
-        $set: { status: "failed" },
-        $unset: { paymentExpiresAt: 1 }
+        $set: {
+          status: "failed",
+          paymentIntentId
+        },
+        $unset: {
+          paymentExpiresAt: 1
+        }
       },
       {
         returnDocument: "after",

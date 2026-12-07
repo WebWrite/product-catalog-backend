@@ -220,6 +220,12 @@ class StripePaymentManager {
         metadata: {
           orderId: order._id.toString(),
           reservationId: reservation._id.toString()
+        },
+        payment_intent_data: {
+          metadata: {
+            orderId: order._id.toString(),
+            reservationId: reservation._id.toString()
+          }
         }
       },
       {
@@ -513,6 +519,12 @@ class StripePaymentManager {
         metadata: {
           orderId: order._id.toString(),
           reservationId: reservation._id.toString()
+        },
+        payment_intent_data: {
+          metadata: {
+            orderId: order._id.toString(),
+            reservationId: reservation._id.toString()
+          }
         }
       },
       {
