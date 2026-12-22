@@ -9,6 +9,7 @@ import AppError from "../utils/AppError.js"
 import { HTTP_STATUS } from "../constants/statusCodes.js"
 import CartRepository from "../repositories/cart.repo.js"
 import CartManager from "./cartManager.js"
+import emailQueue from "../queues/email.queue.js"
 
 class UserManager {
   static async registerUser(data, session, { sendOtp = true } = {}) {
@@ -96,11 +97,22 @@ class UserManager {
       refreshToken
     }
   }
-
   static async verifyEmail(data) {
     const { email, otp } = data
     await OtpUtils.verifyOtp(email, otp, "signup")
     let user = await UserRepository.updateVerifyStatus(email)
+    await emailQueue.add(
+      "send-email",
+      {
+        type: "welcome",
+        userId: user.id,
+        name: user.name,
+        email: user.email
+      },
+      {
+        jobId: `welcome-${user.id}`
+      }
+    )
     return {
       id: user.id,
       name: user.name,
